@@ -153,6 +153,12 @@ class Opening(unittest.TestCase):
         done = game.discard(game.lay(state, "Ada", [tiles("r1 r2 r3"), tiles("y1 y2 y3")]), "Ada", "k9")
         self.assertEqual(done["result"]["points"], {"Sam": 404, "Ada": -202, "Bo": 404, "Cy": 0})
 
+    def test_a_group_laid_after_opening_is_logged(self) -> None:
+        state = setup({"Ada": "r1 r2 r3 k5 k9"}, opened={"Ada": "series"})
+        done = game.lay(state, "Ada", [tiles("r1 r2 r3")])
+        self.assertEqual(done["log"][-1], "Ada laid r1 r2 r3.")
+        self.assertNotIn("Ada laid r1 r2 r3.", state["log"], "the old state is left as it was")
+
 
 class Taking(unittest.TestCase):
     def test_the_left_tile_is_taken_only_if_it_can_be_laid_now(self) -> None:
@@ -268,6 +274,14 @@ class Hands(unittest.TestCase):
         self.assertEqual(view["pile"], 20, "only the number of tiles in the pile")
         self.assertIsNone(view["revealed"])
         self.assertEqual(view["sizes"]["Bo"], len(state["hands"]["Bo"]))
+
+    def test_a_view_tells_everything_since_your_last_discard(self) -> None:
+        moves = ["Bo added r1."] * game.LOG_SHOWN
+        log = ["Hand 1 dealt; Ada starts.", "Ada discarded r1.", *moves, "Cy discarded k2."]
+        state = {**setup({}), "log": log}
+        self.assertEqual(game.view(state, "Ada")["log"], log[1:])
+        self.assertEqual(game.view(state, "Cy")["log"], log[-game.LOG_SHOWN:], "never less than the latest lines")
+        self.assertEqual(game.view(state, "Sam")["log"], log, "nothing thrown yet: the whole hand so far")
 
     def test_without_hints_a_view_carries_no_advice(self) -> None:
         state = game.new_game(random.Random(7), SEATS)
@@ -502,6 +516,14 @@ class Served(unittest.TestCase):
         sent = self.run_okey("react", "Ada", "tea")
         self.assertEqual(sent.returncode, 0, sent.stderr)
         self.assertIn("Reactions: Ada tea", self.run_okey("hand", "Bo").stdout)
+
+    def test_the_terminal_lists_every_move_since_your_turn(self) -> None:
+        moves = [f"Cy added y{n}." for n in range(1, 11)]
+        self.table.state = {**setup({}, stage="draw"), "log": ["Bo discarded r1.", *moves]}
+        shown = self.run_okey("hand", "Bo").stdout
+        self.assertIn("Since your last turn:", shown)
+        for line in moves:
+            self.assertIn(line, shown)
 
     def test_one_tile_left_is_singular(self) -> None:
         self.table.state = setup({}, stage="draw", pile="k1")

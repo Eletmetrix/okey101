@@ -131,7 +131,7 @@ def _live(view: dict, join: Callable[[list], str]) -> list[str]:
              f"Your hand ({len(view['hand'])}): {join(view['hand'])}"]
     if advice:
         lines += _hints(advice, join)
-    lines += [f"  {line}" for line in view["log"][-5:]]
+    lines += ["Since your last turn:", *(f"  {line}" for line in view["log"])]
     if view["turn"] != seat:
         return lines
     if view["stage"] == "draw":

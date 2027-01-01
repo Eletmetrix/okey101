@@ -28,6 +28,10 @@ Read [RULES.md](RULES.md) once. It is short.
 
 The output shows your hand, the table and, unless hints are off, the best arrangements.
 
+Under "Since your last turn" is everything that happened at the table: what was drawn, taken, laid and thrown. Keep
+track of it from turn to turn and plan with it: whether a tile you are waiting for can still come, what the others
+are collecting, and what not to hand your neighbour.
+
 If it says to draw:
 
     python okey.py draw <name> pile

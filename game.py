@@ -158,6 +158,8 @@ def lay(state: dict, seat: str, groups: list[list[str]], layoffs: tuple | list =
     new = _moving(state, seat, "play")
     was_open = new["opened"][seat]
     built = _lay_groups(new, seat, groups) if groups else []
+    if was_open:  # an opening is logged with its total; later groups would otherwise go unmentioned
+        new["log"] += [f"{seat} laid {' '.join(group['tiles'])}." for group in built]
     if layoffs:
         _lay_offs(new, seat, list(layoffs))
     taken = new["taken"]
@@ -328,6 +330,12 @@ def advice(state: dict, seat: str) -> dict:
     }
 
 
+def _since_own_turn(log: list[str], seat: str) -> list[str]:
+    """Everything since `seat` last discarded, so nothing thrown or laid goes unseen; never less than LOG_SHOWN."""
+    own = (i for i in range(len(log) - 1, -1, -1) if log[i].startswith(f"{seat} discarded "))
+    return log[min(next(own, 0), max(len(log) - LOG_SHOWN, 0)):]
+
+
 def view(state: dict, seat: str, hints: bool = True) -> dict:
     """Everything one player may see. Other hands are shown only when the hand is over."""
     okey = okey_of(state["indicator"])
@@ -340,7 +348,7 @@ def view(state: dict, seat: str, hints: bool = True) -> dict:
         "left": left_of(state, seat), "tops": {s: (d[-1] if d else None) for s, d in state["discards"].items()},
         "sizes": {s: len(h) for s, h in state["hands"].items()}, "opened": state["opened"],
         "table": state["table"], "totals": state["totals"], "penalties": state["penalties"],
-        "taken": state["taken"] if current(state) == seat else None, "log": state["log"][-LOG_SHOWN:],
+        "taken": state["taken"] if current(state) == seat else None, "log": _since_own_turn(state["log"], seat),
         "result": state["result"], "hints": hints,
         "advice": advice(state, seat) if hints and not over else None,
         "revealed": {s: ordered(h) for s, h in state["hands"].items()} if over else None,
