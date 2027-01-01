@@ -22,10 +22,6 @@ class GameError(Exception):
     """A mistake the player can fix; the message is shown as it is."""
 
 
-class PenaltyWarning(GameError):
-    """Discarding this tile costs a penalty; the player may still do it."""
-
-
 def new_game(rng: random.Random, players: list[str]) -> dict:
     """`players[0]` is the host and keeps the first seat; the others are shuffled, which draws the partners."""
     others = list(players[1:])
@@ -246,7 +242,7 @@ def penalty_reason(state: dict, tile: str) -> str | None:
     return "playable on the table" if playable(tile, state["table"], okey) else None
 
 
-def discard(state: dict, seat: str, tile: str, force: bool = False) -> dict:
+def discard(state: dict, seat: str, tile: str) -> dict:
     new = _moving(state, seat, "play")
     if new["taken"]:
         raise GameError(f"{new['taken']}, taken from the left, must go down in this turn (or put it back).")
@@ -258,8 +254,6 @@ def discard(state: dict, seat: str, tile: str, force: bool = False) -> dict:
         return _end(new, seat, last=tile, from_hand=from_hand)
     reason = penalty_reason(new, tile)
     if reason:
-        if not force:
-            raise PenaltyWarning(f"{tile} is {reason}: discarding it costs a 101 penalty.")
         new["penalties"][seat] += PENALTY
         new["log"].append(f"{seat} discarded a tile that was {reason}: 101 penalty.")
     if all(kind == "pairs" for kind in new["opened"].values()):
@@ -280,7 +274,7 @@ def stand_in(state: dict, seat: str) -> dict:
             return state
     hand = state["hands"][seat]
     tile = next((t for t in (hand[-1], *hand) if penalty_reason(state, t) is None), hand[-1])
-    return discard(state, seat, tile, force=True)
+    return discard(state, seat, tile)
 
 
 def _end(new: dict, winner: str | None, last: str | None = None, from_hand: bool = False) -> dict:

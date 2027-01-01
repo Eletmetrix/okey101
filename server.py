@@ -128,11 +128,11 @@ class Table:
         if move == "meld":
             return self._lay(self.state, seat, request)
         if move == "discard":
-            return game.discard(self.state, seat, str(request.get("discard")), bool(request.get("force")))
+            return game.discard(self.state, seat, str(request.get("discard")))
         if move == "play":  # meld and discard: both or neither
             melding = any(map(request.get, ("melds", "add", "arrange")))
             laid = self._lay(self.state, seat, request) if melding else self.state
-            return game.discard(laid, seat, str(request.get("discard")), bool(request.get("force")))
+            return game.discard(laid, seat, str(request.get("discard")))
         if move == "stand_in":
             return self._stand_in(seat, request.get("whose"))
         raise game.GameError(f"Unknown move: {move}")
@@ -227,8 +227,6 @@ class Handler(BaseHTTPRequestHandler):
     def _answer(self, make: Callable[[], dict]) -> None:
         try:
             body = make()
-        except game.PenaltyWarning as warning:
-            self._json({"warning": str(warning)}, HTTPStatus.CONFLICT)
         except game.GameError as error:
             self._json({"error": str(error)}, HTTPStatus.CONFLICT)
         except (ValueError, TypeError, AttributeError, IndexError, KeyError):

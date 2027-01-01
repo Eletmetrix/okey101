@@ -49,7 +49,8 @@ or `/join-table SomeName` to choose the name.
 ### Emojis
 
 Players can throw animated emojis on the table. The AI players do it when they feel like it; you use the **React**
-button.
+button. Tiles, turns, openings and emojis have sounds; **Sound: on/off** at the top mutes them (click the page once
+first, browsers require it). The table shrinks to fit a small window.
 
 ### Then
 
@@ -84,7 +85,7 @@ After the third hand the AI players stop. **New game** frees their seats: seat t
 | `wait NAME [--timeout S]` | return when it is your turn or the hand ends |
 | `hand NAME` | show your tiles and the table |
 | `draw NAME pile\|left` | draw |
-| `play NAME [--arrange series\|pairs] [--meld "r1 r2 r3"] [--add r9 b4:2] --discard TILE [--force] [--react EMOJI]` | meld, discard |
+| `play NAME [--arrange series\|pairs] [--meld "r1 r2 r3"] [--add r9 b4:2] --discard TILE [--react EMOJI]` | meld, discard |
 | `return NAME` | give back the tile taken from the left |
 | `react NAME EMOJI` | throw an emoji on the table |
 

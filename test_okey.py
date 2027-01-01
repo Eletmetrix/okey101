@@ -185,14 +185,11 @@ class Taking(unittest.TestCase):
 
 
 class Discarding(unittest.TestCase):
-    def test_a_playable_tile_costs_101_and_warns_first(self) -> None:
-        state = setup({"Ada": "r9 k3"}, table=("r6 r7 r8",))
-        with self.assertRaisesRegex(game.PenaltyWarning, "playable"):
-            game.discard(state, "Ada", "r9")
-        done = game.discard(state, "Ada", "r9", force=True)
+    def test_a_playable_tile_or_the_okey_costs_101_at_once(self) -> None:
+        done = game.discard(setup({"Ada": "r9 k3"}, table=("r6 r7 r8",)), "Ada", "r9")
         self.assertEqual((done["penalties"]["Ada"], done["turn"], done["stage"]), (101, 2, "draw"))
-        with self.assertRaisesRegex(game.PenaltyWarning, "okey"):
-            game.discard(setup({"Ada": "b8 k3"}), "Ada", "b8")
+        self.assertIn("playable on the table: 101 penalty", done["log"][-1])
+        self.assertEqual(game.discard(setup({"Ada": "b8 k3"}), "Ada", "b8")["penalties"]["Ada"], 101)
 
     def test_the_last_tile_is_never_penalised(self) -> None:
         state = setup({"Ada": "r9"}, table=("r6 r7 r8",), opened={"Ada": "series"})
@@ -448,12 +445,10 @@ class Served(unittest.TestCase):
         self.assertEqual((status, view["seat"]), (200, "Sam"))
         self.assertEqual(self.post("/move", {"move": "draw", "seat": "Nobody"})[0], 409)
 
-    def test_a_penalty_comes_back_as_a_question(self) -> None:
+    def test_a_penalty_is_charged_without_asking(self) -> None:
         self.table.state = setup({"Sam": "r9 k3"}, turn="Sam", table=("r6 r7 r8",))
-        status, answer = self.post("/move", {"move": "discard", "discard": "r9"})
-        self.assertEqual(status, 409)
-        self.assertIn("playable", answer["warning"])
-        self.assertEqual(self.post("/move", {"move": "discard", "discard": "r9", "force": True})[0], 200)
+        status, view = self.post("/move", {"move": "discard", "discard": "r9"})
+        self.assertEqual((status, view["penalties"]["Sam"]), (200, 101))
 
     def test_a_whole_move_is_all_or_nothing(self) -> None:
         state, _ = opening("b6 b7 b8")
@@ -496,7 +491,7 @@ class Served(unittest.TestCase):
         shown = self.run_okey("hand", seat)
         self.assertIn("Your hand (22)", shown.stdout, shown.stderr)
         self.assertIn("Best series", shown.stdout)
-        thrown = self.run_okey("play", seat, "--discard", state["hands"][seat][0], "--force")
+        thrown = self.run_okey("play", seat, "--discard", state["hands"][seat][0])
         self.assertEqual(thrown.returncode, 0, thrown.stderr)
         again = self.run_okey("play", seat, "--discard", state["hands"][seat][1])
         self.assertEqual(again.returncode, 1)
@@ -507,6 +502,10 @@ class Served(unittest.TestCase):
         sent = self.run_okey("react", "Ada", "tea")
         self.assertEqual(sent.returncode, 0, sent.stderr)
         self.assertIn("Reactions: Ada tea", self.run_okey("hand", "Bo").stdout)
+
+    def test_one_tile_left_is_singular(self) -> None:
+        self.table.state = setup({}, stage="draw", pile="k1")
+        self.assertIn("1 tile in the pile", self.run_okey("hand", "Bo").stdout)
 
     def test_the_drawings_are_served(self) -> None:
         with urllib.request.urlopen(self.base + "/reactions.js", timeout=10) as answer:

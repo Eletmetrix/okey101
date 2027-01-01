@@ -40,7 +40,7 @@ Then one command that melds (optional) and discards:
 - `--arrange` melds the suggested arrangement; `--meld` melds a group you chose; both need you to have enough
   to open if you have not opened yet.
 - `--add` adds tiles to groups already on the table (`b4:2` means group number 2).
-- A discard that would cost a 101 penalty is refused; add `--force` only if you mean it.
+- Discarding the okey, or a tile that could be added to the table, costs you 101 at once. Nothing asks first.
 - `python okey.py return <name>` gives back a tile you took from the left, if you cannot use it after all.
 
 The starting player of a hand does not draw on the first move. When your command is done, reply with one short

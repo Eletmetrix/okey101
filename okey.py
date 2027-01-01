@@ -44,8 +44,7 @@ def call(path: str, body: dict | None = None) -> dict:
     except urllib.error.HTTPError as error:
         with error:
             reply = json.load(error)
-        warning = reply.get("warning")
-        raise Refused(f"{warning} Add --force to discard it anyway." if warning else reply.get("error")) from None
+        raise Refused(reply.get("error")) from None
     except (OSError, http.client.HTTPException):  # not there, or it closed the line while shutting down
         raise Unreachable("The okey server is not running. Start it with: python okey.py serve") from None
 
@@ -108,7 +107,7 @@ def render(view: dict) -> str:
     players = (f"{s} {view['sizes'][s]} tiles, opened {MODES[view['opened'][s]]}" for s in view["seats"])
     lines = [
         f"You are {seat}. Hand {view['hand_no']}/{view['hands_total']} · turn: {view['turn']} "
-        f"({stages[view['stage']]}) · {view['pile']} tiles in the pile",
+        f"({stages[view['stage']]}) · {view['pile']} tile{'' if view['pile'] == 1 else 's'} in the pile",
         f"Indicator {view['indicator']} → okey {okey} (* = wild; fj = plain {okey}) · "
         "r red, y yellow, b blue, k black",
         f"Partner: {view['partner']} · score (low is good): your team {mine}, other team {theirs}",
@@ -173,7 +172,7 @@ def _move(args: argparse.Namespace) -> dict:
     if args.command == "draw":
         body["from"] = args.source
     if args.command == "play":
-        body.update(arrange=args.arrange, melds=args.meld, add=args.add, discard=args.discard, force=args.force,
+        body.update(arrange=args.arrange, melds=args.meld, add=args.add, discard=args.discard,
                     react=args.react)
     if args.command == "react":
         body["emoji"] = args.emoji
@@ -229,7 +228,6 @@ def _add_options(name: str, command: argparse.ArgumentParser) -> None:
         command.add_argument("--meld", action="append", default=[], metavar="GROUP", help='e.g. "r1 r2 r3"')
         command.add_argument("--add", action="extend", nargs="+", default=[], metavar="TILE", help="e.g. r9 or r9:2")
         command.add_argument("--discard", required=True, metavar="TILE")
-        command.add_argument("--force", action="store_true", help="discard even if it costs a penalty")
         command.add_argument("--react", choices=reactions.NAMES, help="throw an emoji with your move")
 
 

@@ -9,7 +9,7 @@
   * { box-sizing:border-box; }
   body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
          font:14px/1.35 "Segoe UI",system-ui,sans-serif; background:#0b2a1c; color:var(--ink); }
-  .board { width:min(1120px,100vw); padding:10px; border-radius:18px; border:10px solid #5d371b;
+  .board { width:1120px; flex:none; padding:10px; border-radius:18px; border:10px solid #5d371b;
            background:radial-gradient(ellipse at 50% 40%, #207552, #114a31 80%); }
   .bar { display:flex; gap:12px; align-items:center; justify-content:center; min-height:34px; }
   #status { font-size:17px; font-weight:600; color:var(--gold); }
@@ -69,7 +69,7 @@
   #note { min-height:20px; text-align:center; color:#ffb9a8; font-weight:600; }
   #advice, #log { text-align:center; color:var(--muted); font-size:12px; }
   .veil { position:fixed; inset:0; background:#000a; display:flex; align-items:center; justify-content:center; }
-  .card { background:#12482f; border:3px solid var(--gold); border-radius:14px; padding:18px 22px; max-width:96vw; }
+  .card { background:#12482f; border:3px solid var(--gold); border-radius:14px; padding:18px 22px; max-width:96vw; max-height:96vh; overflow:auto; }
   .card h2 { margin:0 0 8px; font-size:20px; }
   .card table { border-collapse:collapse; margin:8px 0 14px; }
   .card td, .card th { padding:5px 10px; border-bottom:1px solid #ffffff30; text-align:left; }
@@ -95,6 +95,7 @@
     <span id="status">Connecting…</span>
     <button id="standin" hidden></button>
     <button id="next" class="main" hidden></button>
+    <button id="sound"></button>
   </div>
   <div class="table">
     <div class="spot dtop" id="d-top"></div>
@@ -108,10 +109,6 @@
     <div class="spot dme" id="d-me"></div>
   </div>
   <div id="note"></div>
-  <div class="bar" id="confirm" hidden>
-    <button id="force">Discard anyway</button>
-    <button id="cancel">Cancel</button>
-  </div>
   <div class="play">
     <div class="side">
       <button id="bySeries" disabled>Arrange series</button>
@@ -143,7 +140,7 @@ const make = (tag, props, ...children) => {
   return element;
 };
 let view = null, slots = Array(SLOTS).fill(null), picked = new Set(), dragged = null;
-let deal = "", risky = null, wanted = null, closed = false, busy = false, moment = "";
+let deal = "", wanted = null, closed = false, busy = false, moment = "";
 
 function tileElement(code) {
   if (!code) return make("div", { className: "tile none" });
@@ -216,6 +213,7 @@ function arrange(groups) {
     next[end] = code;
   }
   slots = next;
+  play("shuffle");
   picked.clear();
   drawRack();
   drawButtons();
@@ -238,6 +236,7 @@ function segments() {
 function dropOnSlot(i, what) {
   if (what.from === "rack") {
     [slots[i], slots[what.at]] = [slots[what.at], slots[i]];
+    play("move");
     picked.clear();
     drawRack();
     drawButtons();
@@ -256,7 +255,7 @@ function drawRack() {
     tile.classList.toggle("picked", picked.has(i));
     draggable(tile, { from: "rack", at: i });
     // Mark without redrawing, so that a double click still hits the same element.
-    tile.onclick = () => { if (!picked.delete(i)) picked.add(i); tile.classList.toggle("picked"); drawButtons(); };
+    tile.onclick = () => { if (!picked.delete(i)) picked.add(i); tile.classList.toggle("picked"); play("pick"); drawButtons(); };
     tile.ondblclick = () => discard(code);
     slot.append(tile);
     return slot;
@@ -401,10 +400,17 @@ function render() {
   drawResult();
   $("advice").textContent = hintText(view.advice);
   $("log").textContent = view.log.slice(-3).join("  ·  ");
+  announce();
+  fit();
 }
+
+let seated = null;  // players in the lobby at the last look
 
 function drawLobby(players) {
   if (view) { location.reload(); return; }  // the server was restarted: start from a clean page
+  before = {};  // so that the first deal is heard
+  if (players.length > seated) play(players.length === SEAT_COUNT ? "full" : "join");
+  seated = players.length;
   const missing = SEAT_COUNT - players.length;
   $("status").textContent = missing
     ? `Waiting for players (${players.length}/${SEAT_COUNT}): ${players.join(", ")}`
@@ -412,11 +418,7 @@ function drawLobby(players) {
   $("next").hidden = false;
   $("next").disabled = missing > 0;
   $("next").textContent = "Deal";
-}
-
-function ask(warning, body) {
-  risky = warning ? body : null;
-  $("confirm").hidden = !risky;
+  fit();
 }
 
 async function move(body) {
@@ -429,11 +431,136 @@ async function move(body) {
     data = await answer.json();
   } catch { data = { error: UNREACHABLE }; }
   busy = false;
-  ask(data.warning, body);
-  $("note").textContent = data.warning || data.error || "";
-  if (data.warning || data.error) wanted = null;
-  else if (data.lobby) location.reload();  // a finished game: the seats are free again
+  $("note").textContent = data.error || "";
+  if (data.error) {
+    wanted = null;
+    play("nope");
+  } else if (data.lobby) location.reload();  // a finished game: the seats are free again
   else { picked.clear(); view = data; render(); }
+}
+
+// Sounds are synthesised here; the names of the emojis are also the names of their sounds.
+let audio = null, muted = localStorage.getItem("muted") === "1";
+
+function wake() {  // browsers keep a page silent until it has been clicked
+  audio ||= new AudioContext();
+  if (audio.state === "suspended") audio.resume();
+}
+
+// Starts `source` and lets what comes out of `output` swell and die away.
+function envelope(source, output, start, length, loud) {
+  const gain = audio.createGain();
+  gain.gain.setValueAtTime(0.001, start);
+  gain.gain.exponentialRampToValueAtTime(loud, start + 0.01);
+  gain.gain.exponentialRampToValueAtTime(0.001, start + length);
+  output.connect(gain).connect(audio.destination);
+  source.start(start);
+  source.stop(start + length);
+}
+
+function tone(at, from, to, length, type = "sine", loud = 0.2) {
+  const osc = audio.createOscillator(), start = audio.currentTime + at;
+  osc.type = type;
+  osc.frequency.setValueAtTime(from, start);
+  osc.frequency.exponentialRampToValueAtTime(to, start + length);
+  envelope(osc, osc, start, length, loud);
+}
+
+function noise(at, length, pitch, loud) {  // a short filtered hiss: a tile knocking on wood
+  const buffer = audio.createBuffer(1, Math.ceil(audio.sampleRate * length), audio.sampleRate);
+  buffer.getChannelData(0).forEach((_, i, data) => { data[i] = Math.random() * 2 - 1; });
+  const source = Object.assign(audio.createBufferSource(), { buffer });
+  const filter = Object.assign(audio.createBiquadFilter(), { type: "bandpass" });
+  filter.frequency.value = pitch;
+  source.connect(filter);
+  envelope(source, filter, audio.currentTime + at, length, loud);
+}
+
+const notes = (pitches, gap, length, type = "sine") =>
+  pitches.forEach((pitch, i) => tone(i * gap, pitch, pitch, length, type));
+
+const SOUNDS = {
+  discard: () => { noise(0, .06, 1800, .9); tone(0, 320, 180, .07, "triangle"); },
+  draw: () => noise(0, .05, 3400, .5),
+  meld: () => [0, .08, .16].forEach(at => noise(at, .06, 1500, .8)),
+  deal: () => [0, 1, 2, 3, 4, 5].forEach(i => noise(i * .07, .04, 2300, .6)),
+  turn: () => { tone(.18, 660, 660, .18); tone(.34, 880, 880, .3); },
+  pick: () => noise(0, .025, 4200, .6),
+  move: () => { noise(0, .04, 2200, .6); noise(.07, .04, 2700, .45); },
+  shuffle: () => [0, 1, 2, 3, 4, 5, 6, 7].forEach(i => noise(i * .035, .03, 1900 + (i % 3) * 600, .6)),
+  take: () => { tone(0, 480, 920, .13, "triangle"); noise(.1, .05, 2000, .5); },
+  back: () => { tone(0, 820, 420, .15, "triangle"); noise(.12, .05, 1500, .5); },
+  join: () => notes([440, 660], .08, .17),
+  full: () => notes([523, 784, 1047], .09, .22),
+  nope: () => tone(0, 190, 130, .18, "square", .09),
+  penalty: () => { tone(0, 233, 233, .18, "square", .1); tone(.24, 165, 165, .36, "square", .1); },
+  low: () => [0, .5].forEach(at => { tone(at, 950, 950, .05, "square", .09); tone(at + .25, 700, 700, .05, "square", .09); }),
+  win: () => notes([523, 659, 784, 659, 1047], .12, .28, "triangle"),
+  lose: () => { tone(0, 392, 370, .3, "sawtooth", .1); tone(.34, 349, 330, .3, "sawtooth", .1);
+                tone(.68, 311, 220, .7, "sawtooth", .1); },
+  open: () => notes([523, 659, 784], .11, .24, "triangle"),
+  over: () => notes([523, 392], .2, .34, "triangle"),
+  end: () => notes([523, 659, 784, 1047], .14, .32, "triangle"),
+  laugh: () => [0, .11, .22, .33].forEach((at, i) => tone(at, 520 + (i % 2) * 120, 400, .09, "square", .11)),
+  cry: () => { tone(0, 700, 320, .45, "triangle"); tone(.5, 600, 260, .45, "triangle"); },
+  angry: () => { tone(0, 150, 90, .4, "sawtooth", .12); tone(.05, 160, 95, .4, "sawtooth", .12); },
+  wow: () => tone(0, 350, 1100, .4),
+  think: () => { tone(0, 330, 330, .16); tone(.24, 415, 415, .28); },
+  cool: () => { noise(0, .03, 4000, .7); tone(.06, 440, 880, .2, "triangle"); },
+  sleep: () => { tone(0, 220, 150, .55); tone(.65, 200, 130, .65); },
+  heart: () => notes([784, 988, 1319], .09, .36),
+  tea: () => { tone(0, 2637, 2637, .2, "sine", .12); tone(.14, 3136, 3136, .35, "sine", .12); },
+};
+
+function play(name) {
+  if (audio?.state === "running" && !muted) SOUNDS[name]?.();  // a stopped context would save them all up
+}
+
+let before = null;  // the view the sounds were last compared with
+
+// How the hand, or after the last hand the game, went for your team (the lower score wins).
+function outcome() {
+  const ours = [view.seat, view.partner];
+  const score = mine => view.seats.filter(name => ours.includes(name) === mine)
+    .reduce((sum, name) => sum + view.totals[name], 0);
+  if (view.hand_no === view.hands_total) {
+    return score(true) < score(false) ? "end" : score(true) > score(false) ? "lose" : "over";
+  }
+  const { winner } = view.result;
+  return !winner ? "over" : ours.includes(winner) ? "win" : "lose";
+}
+
+// Plays what changed since the last look: tiles drawn, taken or discarded, melds, penalties, your turn, the end.
+function announce() {
+  const old = before;
+  before = view;
+  if (!old || old === view) return;
+  if (old.hand_no !== view.hand_no || old.indicator !== view.indicator) return play("deal");
+  if (view.stage === "over") {
+    if (old.stage !== "over") play(outcome());
+    return;
+  }
+  const laid = from => from.table.reduce((sum, group) => sum + group.tiles.length, 0);
+  if (view.seats.some(name => view.opened[name] && !old.opened[name])) play("open");
+  else if (laid(view) > laid(old)) play("meld");
+  if (view.seats.some(name => (view.penalties[name] || 0) > (old.penalties?.[name] || 0))) play("penalty");
+  if (old.pile > 3 && view.pile <= 3) play("low");
+  if (old.turn !== view.turn) {
+    play("discard");
+    if (view.turn === view.seat) play("turn");
+  } else if (old.stage === "draw" && view.stage === "play") play(view.pile === old.pile ? "take" : "draw");
+  else if (old.stage === "play" && view.stage === "draw") play("back");
+}
+
+function drawSound() {
+  $("sound").textContent = muted ? "Sound: off" : "Sound: on";
+}
+
+// Shrinks the board when the window is shorter or narrower than it, so nothing needs scrolling or browser zoom.
+function fit() {
+  const board = document.querySelector(".board");
+  board.style.zoom = 1;
+  board.style.zoom = Math.min(1, innerHeight / board.offsetHeight, innerWidth / board.offsetWidth);
 }
 
 let heard = null;  // number of the newest reaction seen; older ones are not replayed after a reload
@@ -451,7 +578,7 @@ function bubble({ seat, emoji }) {
 function showReactions(all) {
   const newest = Math.max(0, ...all.map(one => one.id));
   if (newest < heard) heard = 0;  // the server started again and counts from one
-  if (heard !== null) all.filter(one => one.id > heard).forEach(bubble);
+  if (heard !== null) all.filter(one => one.id > heard).forEach(one => { bubble(one); play(one.emoji); });
   heard = Math.max(heard || 0, newest);
 }
 
@@ -461,7 +588,7 @@ async function react(emoji) {
     const answer = await fetch("/move", { method: "POST", headers: { "Content-Type": "application/json" },
                                           body: JSON.stringify({ move: "react", emoji }) });
     const { error } = await answer.json();
-    if (!risky) $("note").textContent = error || "";  // a penalty warning stays until it is answered
+    $("note").textContent = error || "";
   } catch { $("note").textContent = UNREACHABLE; }
 }
 
@@ -473,7 +600,7 @@ async function refresh() {
     if (text !== seen) {
       seen = text;
       const now = `${data.hand_no} ${data.turn} ${data.stage}`;
-      if (now !== moment) { moment = now; $("note").textContent = ""; ask(null); }  // a warning stays for its move
+      if (now !== moment) { moment = now; $("note").textContent = ""; }  // a message stays for its move
       if (data.lobby) drawLobby(data.lobby);
       else { view = data; render(); }
     }
@@ -487,13 +614,15 @@ $("byPairs").onclick = () => arrange(view.advice.pairs);
 $("lay").onclick = () => move({ move: "meld", melds: segments(), loose: true });
 $("layoff").onclick = () => layOff(pickedCodes());
 $("back").onclick = () => move({ move: "return" });
-$("force").onclick = () => move({ ...risky, force: true });
-$("cancel").onclick = () => { ask(null); $("note").textContent = ""; };
 $("standin").onclick = () => move({ move: "stand_in", whose: view.turn });
 $("next").onclick = () => move({ move: "deal" });
 $("reactbar").replaceChildren(...Object.entries(typeof REACTIONS === "undefined" ? {} : REACTIONS).map(([name, drawing]) =>
   make("button", { title: name, innerHTML: drawing, onclick: () => react(name) })));
-$("reactToggle").onclick = () => { $("reactbar").hidden = !$("reactbar").hidden; };
+$("reactToggle").onclick = () => { $("reactbar").hidden = !$("reactbar").hidden; play("pick"); };
+$("sound").onclick = () => { muted = !muted; localStorage.setItem("muted", muted ? "1" : "0"); drawSound(); };
+for (const gesture of ["pointerdown", "keydown"]) addEventListener(gesture, wake);
+addEventListener("resize", fit);
+drawSound();
 refresh();
 </script>
 </body>
