@@ -76,6 +76,17 @@
   .card .tile { display:inline-flex; width:22px; height:30px; font-size:12px; padding-top:2px; margin-right:1px; box-shadow:none; }
   .card .tile::after { display:none; }
   .melds .tile.fake::before, .card .tile.fake::before { font-size:13px; }
+  .bubble { position:fixed; width:76px; height:76px; z-index:5; pointer-events:none; animation:bubble 3.4s ease forwards;
+            filter:drop-shadow(0 4px 6px #0008); }
+  .bubble svg, .reactbar svg { width:100%; height:100%; }
+  @keyframes bubble { 0% { transform:scale(.2); opacity:0 } 9% { transform:scale(1.18); opacity:1 }
+                      15% { transform:scale(1) } 86% { opacity:1 } 100% { transform:translateY(-22px); opacity:0 } }
+  .reactwrap { position:relative; display:flex; flex-direction:column; }
+  .reactbar { position:absolute; left:0; bottom:calc(100% + 8px); z-index:4; display:grid; gap:4px; padding:8px;
+              grid-template-columns:repeat(3,44px); border-radius:12px; background:#0b2a1c; border:2px solid var(--gold); }
+  .reactbar button { width:44px; height:44px; padding:3px; background:#0004; box-shadow:none; }
+  .reactbar button:hover { background:#ffffff26; }
+  .reactbar button:not(:hover) .rx * { animation:none; opacity:1; }
 </style>
 </head>
 <body>
@@ -105,6 +116,10 @@
     <div class="side">
       <button id="bySeries" disabled>Arrange series</button>
       <button id="byPairs" disabled>Arrange pairs</button>
+      <div class="reactwrap">
+        <div class="reactbar" id="reactbar" hidden></div>
+        <button id="reactToggle">React</button>
+      </div>
     </div>
     <div class="rack" id="rack"></div>
     <div class="side">
@@ -117,6 +132,7 @@
   <div id="log"></div>
 </div>
 <div class="veil" id="veil" hidden><div class="card" id="card"></div></div>
+<script src="/reactions.js"></script>
 <script>
 const ROW = 17, SLOTS = 2 * ROW, SEAT_COUNT = 4;
 const UNREACHABLE = "Cannot reach the okey server.";
@@ -260,11 +276,13 @@ function plate(name) {
   const opened = { series: "opened: series", pairs: "opened: pairs" }[view.opened[name]] || "not opened";
   const penalty = view.penalties[name] ? ` · penalty ${view.penalties[name]}` : "";
   const turn = view.turn === name && view.stage !== "over" ? " turn" : "";
-  return make("div", { className: "plate" + turn },
+  const box = make("div", { className: "plate" + turn },
     make("b", { textContent: name + role }),
     make("small", { textContent: `score ${view.totals[name]} · ${opened}${penalty}` }),
     name === view.seat ? "" : make("div", { className: "backs", title: `${view.sizes[name]} tiles` },
       ...Array.from({ length: view.sizes[name] }, () => make("i"))));
+  box.dataset.seat = name;
+  return box;
 }
 
 function melds(owner) {
@@ -418,18 +436,48 @@ async function move(body) {
   else { picked.clear(); view = data; render(); }
 }
 
+let heard = null;  // number of the newest reaction seen; older ones are not replayed after a reload
+
+function bubble({ seat, emoji }) {
+  const plate = document.querySelector(`[data-seat="${CSS.escape(seat)}"]`) || $("status");
+  const at = plate.getBoundingClientRect();
+  const box = make("div", { className: "bubble", title: `${seat}: ${emoji}`, innerHTML: REACTIONS[emoji] || "" });
+  box.style.left = `${Math.min(at.right - 18, innerWidth - 80)}px`;
+  box.style.top = `${at.top < 90 ? at.bottom - 30 : at.top - 22}px`;  // the top player has no room above
+  document.body.append(box);
+  setTimeout(() => box.remove(), 3400);
+}
+
+function showReactions(all) {
+  const newest = Math.max(0, ...all.map(one => one.id));
+  if (newest < heard) heard = 0;  // the server started again and counts from one
+  if (heard !== null) all.filter(one => one.id > heard).forEach(bubble);
+  heard = Math.max(heard || 0, newest);
+}
+
+async function react(emoji) {
+  $("reactbar").hidden = true;
+  try {
+    const answer = await fetch("/move", { method: "POST", headers: { "Content-Type": "application/json" },
+                                          body: JSON.stringify({ move: "react", emoji }) });
+    const { error } = await answer.json();
+    if (!risky) $("note").textContent = error || "";  // a penalty warning stays until it is answered
+  } catch { $("note").textContent = UNREACHABLE; }
+}
+
 let seen = "";
 async function refresh() {
   try {
-    const text = await (await fetch("/state")).text();
+    const { reactions = [], ...data } = await (await fetch("/state")).json();
+    const text = JSON.stringify(data);  // reactions are left out: they must not redraw the rack
     if (text !== seen) {
       seen = text;
-      const data = JSON.parse(text);
       const now = `${data.hand_no} ${data.turn} ${data.stage}`;
       if (now !== moment) { moment = now; $("note").textContent = ""; ask(null); }  // a warning stays for its move
       if (data.lobby) drawLobby(data.lobby);
       else { view = data; render(); }
     }
+    showReactions(reactions);
   } catch { $("note").textContent = UNREACHABLE; seen = ""; }
   setTimeout(refresh, 1000);
 }
@@ -443,6 +491,9 @@ $("force").onclick = () => move({ ...risky, force: true });
 $("cancel").onclick = () => { ask(null); $("note").textContent = ""; };
 $("standin").onclick = () => move({ move: "stand_in", whose: view.turn });
 $("next").onclick = () => move({ move: "deal" });
+$("reactbar").replaceChildren(...Object.entries(typeof REACTIONS === "undefined" ? {} : REACTIONS).map(([name, drawing]) =>
+  make("button", { title: name, innerHTML: drawing, onclick: () => react(name) })));
+$("reactToggle").onclick = () => { $("reactbar").hidden = !$("reactbar").hidden; };
 refresh();
 </script>
 </body>

@@ -46,6 +46,11 @@ Open three terminals, run `claude` in the project folder in each, and type in ea
 
 or `/join-table SomeName` to choose the name.
 
+### Emojis
+
+Players can throw animated emojis on the table. The AI players do it when they feel like it; you use the **React**
+button.
+
 ### Then
 
 When four names are on the page, press **Deal**. Partners are drawn by lot. A game is three hands; press
@@ -79,8 +84,9 @@ After the third hand the AI players stop. **New game** frees their seats: seat t
 | `wait NAME [--timeout S]` | return when it is your turn or the hand ends |
 | `hand NAME` | show your tiles and the table |
 | `draw NAME pile\|left` | draw |
-| `play NAME [--arrange series\|pairs] [--meld "r1 r2 r3"] [--add r9 b4:2] --discard TILE [--force]` | meld, discard |
+| `play NAME [--arrange series\|pairs] [--meld "r1 r2 r3"] [--add r9 b4:2] --discard TILE [--force] [--react EMOJI]` | meld, discard |
 | `return NAME` | give back the tile taken from the left |
+| `react NAME EMOJI` | throw an emoji on the table |
 
 All are run as `python okey.py <command>`. Rules: [RULES.md](RULES.md). What the AI players are told:
 [PLAYER.md](PLAYER.md).

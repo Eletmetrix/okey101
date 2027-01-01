@@ -10,6 +10,7 @@ import random
 import secrets
 import sys
 import threading
+import time
 import webbrowser
 from collections.abc import Callable
 from http import HTTPStatus
@@ -18,9 +19,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import game
+import reactions
 from rules import okey_of, read_pair, read_series, value_of
 
 PAGE = Path(__file__).parent / "table.html"
+DRAWINGS = Path(__file__).parent / "reactions.js"
 PORT = 8101
 SEAT_COUNT = 4
 NAME_LENGTH = 16
@@ -38,6 +41,9 @@ class Table:
         self.rng = rng or secrets.SystemRandom()
         self.hints = hints
         self.lock = threading.Lock()
+        self.reactions: list[dict] = []
+        self.sent = 0  # reactions so far: gives each one its number
+        self.reacted_at: dict[str, float] = {}
 
     def view(self, seat: str | None = None) -> dict:
         with self.lock:
@@ -48,13 +54,36 @@ class Table:
             if request.get("move") == "join":
                 return self._join(str(request.get("name") or ""))
             seat = self._seated(request.get("seat"))
+            if request.get("move") == "react":
+                self._react(seat, _drawn(request.get("emoji")))
+                return self._view(seat)
+            emoji = _drawn(request["react"]) if request.get("react") else None  # a bad one refuses the move too
             self.state = self._apply(seat, request)
+            if emoji and not self._cooling(seat):
+                self._post(seat, emoji)
             return self._view(seat)
 
     def _view(self, seat: str) -> dict:
         if self.state is None:
-            return {"lobby": self.players, "seat": seat}
-        return game.view(self.state, seat, self.hints)
+            view = {"lobby": self.players, "seat": seat}
+        else:
+            view = game.view(self.state, seat, self.hints)
+        return {**view, "reactions": self.reactions} if self.reactions else view
+
+    def _cooling(self, seat: str) -> bool:
+        last = self.reacted_at.get(seat)
+        return last is not None and time.monotonic() - last < reactions.COOLDOWN
+
+    def _react(self, seat: str, emoji: str) -> None:
+        if self._cooling(seat):
+            raise game.GameError("Give it a moment before reacting again.")
+        self._post(seat, emoji)
+
+    def _post(self, seat: str, emoji: str) -> None:
+        self.sent += 1
+        self.reacted_at[seat] = time.monotonic()
+        latest = {"id": self.sent, "seat": seat, "emoji": emoji}
+        self.reactions = [*self.reactions, latest][-reactions.KEPT:]
 
     def _join(self, name: str) -> dict:
         _check_name(name)
@@ -63,7 +92,7 @@ class Table:
         if len(self.players) >= SEAT_COUNT:
             raise game.GameError("The table is full.")
         self.players = [*self.players, name]
-        return {"lobby": self.players, "seat": name}
+        return self._view(name)
 
     def _seated(self, seat: object) -> str:
         """The player's name as they wrote it when joining; no name means the host."""
@@ -77,6 +106,7 @@ class Table:
     def _deal(self, reset: bool) -> dict | None:
         if self.state and game.finished(self.state) and not reset:
             self.players = self.players[:1]  # the other players stopped at the end of the game
+            self.reactions = []
             return None
         missing = SEAT_COUNT - len(self.players)
         if missing:
@@ -132,6 +162,12 @@ class Table:
         return game.lay(state, seat, groups, layoffs)
 
 
+def _drawn(emoji: object) -> str:
+    if emoji not in reactions.NAMES:
+        raise game.GameError(f"No such reaction. Pick one of: {', '.join(reactions.NAMES)}.")
+    return str(emoji)
+
+
 def _check_name(name: str) -> None:
     # Names are shown in terminals and read by AI players, so they stay short and plain.
     plain = all((char.isalnum() or char in "-_") and char not in BLANK_LETTERS for char in name)
@@ -167,6 +203,8 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         if url.path == "/":
             self._send(PAGE.read_bytes(), "text/html; charset=utf-8")
+        elif url.path == "/reactions.js":
+            self._send(DRAWINGS.read_bytes(), "text/javascript; charset=utf-8")
         elif url.path == "/state":
             self._answer(lambda: self.table.view(parse_qs(url.query).get("seat", [None])[0]))
         else:

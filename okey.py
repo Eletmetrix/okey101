@@ -13,6 +13,8 @@ import urllib.request
 from collections.abc import Callable
 from urllib.parse import quote
 
+import reactions
+
 PORT = 8101
 POLL_SECONDS = 1.0
 GONE_SECONDS = 10.0  # a wait ends when the server has not answered for this long
@@ -95,7 +97,8 @@ def render_wait(view: dict, ready: bool) -> str:
 def render(view: dict) -> str:
     if "lobby" in view:
         players = view["lobby"]
-        return f"At the table ({len(players)}/4): {', '.join(players)}. You are {view['seat']}."
+        table = f"At the table ({len(players)}/4): {', '.join(players)}. You are {view['seat']}."
+        return "\n".join([table, *_reactions(view)])
     okey, seat = view["okey"], view["seat"]
     join = lambda tiles: " ".join(f"{tile}*" if tile == okey else tile for tile in tiles)
     ours = {seat, view["partner"]}
@@ -110,10 +113,16 @@ def render(view: dict) -> str:
         "r red, y yellow, b blue, k black",
         f"Partner: {view['partner']} · score (low is good): your team {mine}, other team {theirs}",
         "Players: " + " · ".join(players),
+        *_reactions(view),
         *(f"  {i}) {join(g['tiles'])} ({g['owner']})" for i, g in enumerate(view["table"], 1)),
     ]
     rest = _result(view, join, mine, theirs) if view["stage"] == "over" else _live(view, join)
     return "\n".join(lines + rest)
+
+
+def _reactions(view: dict) -> list[str]:
+    latest = view.get("reactions", [])[-4:]
+    return ["Reactions: " + " · ".join(f"{r['seat']} {r['emoji']}" for r in latest)] if latest else []
 
 
 def _live(view: dict, join: Callable[[list], str]) -> list[str]:
@@ -164,7 +173,10 @@ def _move(args: argparse.Namespace) -> dict:
     if args.command == "draw":
         body["from"] = args.source
     if args.command == "play":
-        body.update(arrange=args.arrange, melds=args.meld, add=args.add, discard=args.discard, force=args.force)
+        body.update(arrange=args.arrange, melds=args.meld, add=args.add, discard=args.discard, force=args.force,
+                    react=args.react)
+    if args.command == "react":
+        body["emoji"] = args.emoji
     return call("/move", body)
 
 
@@ -195,7 +207,8 @@ def _arguments() -> argparse.ArgumentParser:
     table.add_argument("--no-page", action="store_true", help="do not open a browser")
     for name, text in (("join", "take a free seat under your own name"), ("hand", "show your tiles and the table"),
                        ("wait", "wait for your turn"), ("draw", "draw a tile"),
-                       ("return", "put back the tile you took"), ("play", "meld and discard")):
+                       ("return", "put back the tile you took"), ("play", "meld and discard"),
+                       ("react", "throw an emoji on the table")):
         command = commands.add_parser(name, help=text)
         command.add_argument("name")
         _add_options(name, command)
@@ -207,6 +220,8 @@ def _arguments() -> argparse.ArgumentParser:
 def _add_options(name: str, command: argparse.ArgumentParser) -> None:
     if name == "wait":
         command.add_argument("--timeout", type=float, metavar="SECONDS", help="give up after this long")
+    if name == "react":
+        command.add_argument("emoji", choices=reactions.NAMES)
     if name == "draw":
         command.add_argument("source", choices=("pile", "left"))
     if name == "play":
@@ -215,6 +230,7 @@ def _add_options(name: str, command: argparse.ArgumentParser) -> None:
         command.add_argument("--add", action="extend", nargs="+", default=[], metavar="TILE", help="e.g. r9 or r9:2")
         command.add_argument("--discard", required=True, metavar="TILE")
         command.add_argument("--force", action="store_true", help="discard even if it costs a penalty")
+        command.add_argument("--react", choices=reactions.NAMES, help="throw an emoji with your move")
 
 
 def main() -> int:

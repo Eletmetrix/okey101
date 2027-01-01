@@ -21,6 +21,7 @@ from pathlib import Path
 
 import game
 import okey
+import reactions
 import rules
 import server
 import solver
@@ -340,6 +341,54 @@ class Lobby(unittest.TestCase):
         self.assertIsNotNone(table.act({"move": "meld", "seat": "Ada", "melds": ["r1 r2 r3"]}))
 
 
+class Reacting(unittest.TestCase):
+    def setUp(self) -> None:
+        self.table = server.Table("Sam", random.Random(5))
+        for name in SEATS[1:]:
+            self.table.act({"move": "join", "name": name})
+
+    def react(self, seat: str, emoji: str) -> dict:
+        return self.table.act({"move": "react", "seat": seat, "emoji": emoji})
+
+    def test_everyone_sees_a_reaction_before_and_during_the_game(self) -> None:
+        self.react("ada", "laugh")
+        self.assertEqual(self.table.view("Bo")["reactions"], [{"id": 1, "seat": "Ada", "emoji": "laugh"}])
+        self.table.act({"move": "deal"})
+        self.react("Bo", "tea")
+        self.assertEqual([r["emoji"] for r in self.table.view("Cy")["reactions"]], ["laugh", "tea"])
+
+    def test_only_the_drawn_reactions_and_not_in_a_burst(self) -> None:
+        with self.assertRaisesRegex(game.GameError, "laugh"):
+            self.react("Ada", "<script>")
+        self.react("Ada", "wow")
+        with self.assertRaisesRegex(game.GameError, "moment"):
+            self.react("Ada", "cry")
+        self.react("Bo", "cry")
+
+    def test_only_the_latest_reactions_are_kept(self) -> None:
+        with unittest.mock.patch.object(reactions, "COOLDOWN", 0):
+            for _ in range(reactions.KEPT + 3):
+                self.react("Ada", "heart")
+        kept = self.table.view()["reactions"]
+        self.assertEqual((len(kept), kept[-1]["id"]), (reactions.KEPT, reactions.KEPT + 3))
+
+    def test_a_reaction_can_come_with_a_move(self) -> None:
+        self.table.state = setup({"Ada": "r1 k3"})
+        with self.assertRaisesRegex(game.GameError, "do not have"):
+            self.table.act({"move": "play", "seat": "Ada", "discard": "k9", "react": "cool"})
+        self.assertNotIn("reactions", self.table.view(), "a refused move brings no reaction")
+        with self.assertRaisesRegex(game.GameError, "laugh"):
+            self.table.act({"move": "play", "seat": "Ada", "discard": "k3", "react": "nope"})
+        self.assertEqual(self.table.state["hands"]["Ada"], ["r1", "k3"], "a bad reaction refuses the command")
+        view = self.table.act({"move": "play", "seat": "Ada", "discard": "k3", "react": "cool"})
+        self.assertEqual((view["reactions"][-1]["emoji"], view["hand"]), ("cool", ["r1"]))
+
+    def test_every_reaction_has_a_drawing(self) -> None:
+        drawings = (HERE / "reactions.js").read_text(encoding="utf-8")
+        for name in reactions.NAMES:
+            self.assertIn(f"\n  {name}: ", drawings)
+
+
 class Served(unittest.TestCase):
     def setUp(self) -> None:
         self.table = server.Table("Sam", random.Random(5))
@@ -452,6 +501,17 @@ class Served(unittest.TestCase):
         again = self.run_okey("play", seat, "--discard", state["hands"][seat][1])
         self.assertEqual(again.returncode, 1)
         self.assertIn("not your turn", again.stderr)
+
+    def test_reacting_from_the_terminal(self) -> None:
+        self.table.state = setup({}, stage="draw")
+        sent = self.run_okey("react", "Ada", "tea")
+        self.assertEqual(sent.returncode, 0, sent.stderr)
+        self.assertIn("Reactions: Ada tea", self.run_okey("hand", "Bo").stdout)
+
+    def test_the_drawings_are_served(self) -> None:
+        with urllib.request.urlopen(self.base + "/reactions.js", timeout=10) as answer:
+            self.assertIn("javascript", answer.headers["Content-Type"])
+            self.assertIn(b"REACTIONS", answer.read())
 
     def test_joining_from_the_terminal(self) -> None:
         full = self.run_okey("join", "Dee")

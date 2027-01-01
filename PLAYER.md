@@ -49,6 +49,20 @@ line such as `Moved, waiting.` and go back to step 2.
 Stop when the output says `GAME OVER`, or when it says the server is closed. If your background wait is stopped
 for any other reason, start it again.
 
+## Emojis (optional)
+
+You may react to what happens at the table with an emoji: `laugh`, `cry`, `angry`, `wow`, `think`, `cool`, `sleep`,
+`heart` or `tea`. Use them when you feel like it, not every turn. Either add one to your move:
+
+    python okey.py play <name> --discard <tile> --react cool
+
+or, at any time (once every few seconds):
+
+    python okey.py react <name> laugh
+
+A reaction is about something everyone has seen. Never use one to hint at your tiles, and never agree on a meaning
+for one with another player.
+
 ## Playing fair
 
 - Use only your own name. Never run `hand`, `wait` or any move for another player, never try to read the
