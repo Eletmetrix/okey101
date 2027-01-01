@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>101 Okey</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --ivory:#f7f1df; --edge:#c3b691; --ink:#f4f1e8; --muted:#b4cdbf; --gold:#ffd45a; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
+         font:14px/1.35 "Segoe UI",system-ui,sans-serif; background:#0b2a1c; color:var(--ink); }
+  .board { width:min(1120px,100vw); padding:10px; border-radius:18px; border:10px solid #5d371b;
+           background:radial-gradient(ellipse at 50% 40%, #207552, #114a31 80%); }
+  .bar { display:flex; gap:12px; align-items:center; justify-content:center; min-height:34px; }
+  #status { font-size:17px; font-weight:600; color:var(--gold); }
+  .table { display:grid; grid-template-columns:230px 1fr 230px; grid-template-rows:132px 226px 132px; gap:6px;
+           grid-template-areas:"dtop top dright" "left center right" "dleft mine dme"; }
+  .plate { text-align:center; padding:4px 8px; border-radius:10px; background:#0004; border:2px solid transparent; }
+  .plate.turn { border-color:var(--gold); }
+  .plate b { display:block; font-size:15px; }
+  .plate small { color:var(--muted); }
+  .backs { display:flex; justify-content:center; gap:1px; margin-top:3px; height:12px; }
+  .backs i { width:6px; height:12px; border-radius:1px; background:var(--edge); }
+  .area { display:flex; flex-direction:column; align-items:center; gap:4px; overflow:auto; }
+  .melds { display:flex; flex-wrap:wrap; justify-content:center; align-content:flex-start; gap:4px; }
+  .meld { display:flex; gap:1px; padding:2px; border-radius:6px; background:#0003; border:1px solid transparent; }
+  .meld.target { cursor:pointer; }
+  .meld.target:hover, .meld.over { border-color:var(--gold); }
+  .top { grid-area:top; } .left { grid-area:left; justify-content:center; } .right { grid-area:right; justify-content:center; }
+  .mine { grid-area:mine; justify-content:flex-end; }
+  .center { grid-area:center; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; }
+  .stock { display:flex; gap:26px; align-items:flex-end; }
+  .spot { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; text-align:center;
+          font-size:12px; color:var(--muted); }
+  .spot .hole { padding:6px; border-radius:10px; border:2px dashed #ffffff3a; }
+  .spot.live .hole { border-color:var(--gold); background:#ffd45a26; cursor:pointer; }
+  .dtop { grid-area:dtop; } .dright { grid-area:dright; } .dleft { grid-area:dleft; } .dme { grid-area:dme; }
+  .tile { width:42px; height:58px; flex:none; position:relative; display:flex; flex-direction:column;
+          align-items:center; justify-content:flex-start; padding-top:5px; border-radius:7px; color:#222;
+          background:linear-gradient(#fffdf4, var(--ivory)); box-shadow:0 3px 0 var(--edge), 0 4px 6px #0005;
+          font-weight:800; font-size:23px; line-height:1.1; user-select:none; }
+  .tile.r { color:#c62828; } .tile.y { color:#c98600; } .tile.b { color:#1559c0; } .tile.k { color:#1f1f1f; }
+  .tile::after { content:"●"; font-size:10px; margin-top:4px; }
+  .tile.okey::after { content:"★"; font-size:15px; margin-top:1px; }
+  .tile.fake { justify-content:center; padding:0; font-size:13px; }  /* false joker: big symbol, small value */
+  .tile.fake::before { content:"✿"; font-size:30px; line-height:1; color:#2b8a5a; }
+  .tile.fake::after { content:none; }
+  .tile.back { justify-content:center; padding:0; color:#5c5236; font-size:18px; background:#cfc2a0;
+               box-shadow:0 3px 0 #a99a72, 0 6px 0 #cfc2a0, 0 9px 0 #a99a72, 0 10px 8px #0006; }
+  .tile.back::after, .tile.none::after { content:""; }
+  .tile.none { background:transparent; box-shadow:none; border:2px dashed #ffffff30; }
+  .melds .tile { width:23px; height:32px; font-size:13px; padding-top:2px; border-radius:4px;
+                 box-shadow:0 2px 0 var(--edge); }
+  .melds .tile::after { display:none; }
+  .melds .tile.okey { outline:2px solid var(--gold); }
+  .play { display:flex; gap:10px; align-items:stretch; justify-content:center; margin-top:10px; }
+  .side { display:flex; flex-direction:column; gap:8px; justify-content:center; width:128px; }
+  .rack { display:grid; grid-template-columns:repeat(17,44px); grid-auto-rows:64px; gap:12px 2px; padding:10px 8px;
+          border-radius:12px; background:linear-gradient(#b98251, #8a5a32 48%, #6b4423 50%, #a06d40 53%, #7d5130);
+          box-shadow:0 6px 12px #0007; }
+  .slot { display:flex; align-items:center; justify-content:center; }
+  .slot .tile { cursor:grab; }
+  .slot .tile.picked { outline:3px solid var(--gold); transform:translateY(-6px); }
+  button { font:inherit; font-weight:600; padding:8px 12px; border:0; border-radius:8px; cursor:pointer;
+           background:var(--ivory); color:#222; box-shadow:0 3px 0 var(--edge); }
+  button.main { background:var(--gold); box-shadow:0 3px 0 #b8912c; }
+  button:disabled { opacity:.35; cursor:default; }
+  [hidden] { display:none !important; }
+  #note { min-height:20px; text-align:center; color:#ffb9a8; font-weight:600; }
+  #advice, #log { text-align:center; color:var(--muted); font-size:12px; }
+  .veil { position:fixed; inset:0; background:#000a; display:flex; align-items:center; justify-content:center; }
+  .card { background:#12482f; border:3px solid var(--gold); border-radius:14px; padding:18px 22px; max-width:96vw; }
+  .card h2 { margin:0 0 8px; font-size:20px; }
+  .card table { border-collapse:collapse; margin:8px 0 14px; }
+  .card td, .card th { padding:5px 10px; border-bottom:1px solid #ffffff30; text-align:left; }
+  .card .tile { display:inline-flex; width:22px; height:30px; font-size:12px; padding-top:2px; margin-right:1px; box-shadow:none; }
+  .card .tile::after { display:none; }
+  .melds .tile.fake::before, .card .tile.fake::before { font-size:13px; }
+</style>
+</head>
+<body>
+<div class="board">
+  <div class="bar">
+    <span id="status">Connecting…</span>
+    <button id="standin" hidden></button>
+    <button id="next" class="main" hidden></button>
+  </div>
+  <div class="table">
+    <div class="spot dtop" id="d-top"></div>
+    <div class="area top" id="a-top"></div>
+    <div class="spot dright" id="d-right"></div>
+    <div class="area left" id="a-left"></div>
+    <div class="center" id="center"></div>
+    <div class="area right" id="a-right"></div>
+    <div class="spot dleft" id="d-left"></div>
+    <div class="area mine" id="a-mine"></div>
+    <div class="spot dme" id="d-me"></div>
+  </div>
+  <div id="note"></div>
+  <div class="bar" id="confirm" hidden>
+    <button id="force">Discard anyway</button>
+    <button id="cancel">Cancel</button>
+  </div>
+  <div class="play">
+    <div class="side">
+      <button id="bySeries" disabled>Arrange series</button>
+      <button id="byPairs" disabled>Arrange pairs</button>
+    </div>
+    <div class="rack" id="rack"></div>
+    <div class="side">
+      <button id="lay" class="main" disabled>Open / meld</button>
+      <button id="layoff" disabled>Add tiles</button>
+      <button id="back" hidden>Put back</button>
+    </div>
+  </div>
+  <div id="advice"></div>
+  <div id="log"></div>
+</div>
+<div class="veil" id="veil" hidden><div class="card" id="card"></div></div>
+<script>
+const ROW = 17, SLOTS = 2 * ROW, SEAT_COUNT = 4;
+const UNREACHABLE = "Cannot reach the okey server.";
+const $ = id => document.getElementById(id);
+const make = (tag, props, ...children) => {
+  const element = Object.assign(document.createElement(tag), props);
+  element.append(...children);
+  return element;
+};
+let view = null, slots = Array(SLOTS).fill(null), picked = new Set(), dragged = null;
+let deal = "", risky = null, wanted = null, closed = false, busy = false, moment = "";
+
+function tileElement(code) {
+  if (!code) return make("div", { className: "tile none" });
+  if (code === "fj") {  // the false joker counts as the okey's printed value
+    return make("div", { className: `tile ${view.okey[0]} fake`, title: "false joker", textContent: view.okey.slice(1) });
+  }
+  const joker = code === view.okey ? " okey" : "";
+  return make("div", { className: `tile ${code[0]}${joker}`, textContent: code.slice(1) });
+}
+
+// Makes an element draggable; whoever receives the drop reads `dragged`.
+function draggable(element, what) {
+  element.draggable = true;
+  element.ondragstart = event => { dragged = what; event.dataTransfer.setData("text/plain", "tile"); };
+  element.ondragend = () => { dragged = null; };
+}
+
+function droppable(element, accept) {
+  element.ondragover = event => event.preventDefault();
+  element.ondrop = event => {
+    event.preventDefault();
+    const what = dragged;
+    dragged = null;
+    if (what) accept(what);
+  };
+}
+
+const myTurn = () => view.turn === view.seat && view.stage !== "over";
+const drawing = () => myTurn() && view.stage === "draw";
+const playing = () => myTurn() && view.stage === "play";
+const pickedCodes = () => [...picked].map(i => slots[i]).filter(Boolean);
+const seatAt = offset => view.seats[(view.seats.indexOf(view.seat) + offset) % view.seats.length];
+
+// Tiles stay where you put them; a new one lands in the slot you dropped it on, or alone at the bottom right.
+function reconcile(hand) {
+  const left = [...hand];
+  slots = slots.map(code => {
+    const at = left.indexOf(code);
+    if (code === null || at < 0) return null;
+    left.splice(at, 1);
+    return code;
+  });
+  if (left.length === hand.length) {
+    slots = [...left, ...Array(SLOTS - left.length).fill(null)];
+    return;
+  }
+  const alone = i => slots[i] === null && (i % ROW === 0 || slots[i - 1] === null) &&
+                     (i % ROW === ROW - 1 || slots[i + 1] === null);
+  for (const code of left) {
+    let at = wanted !== null && slots[wanted] === null ? wanted : SLOTS - 1;
+    while (at >= 0 && at !== wanted && !alone(at)) at--;
+    slots[at >= 0 ? at : slots.indexOf(null)] = code;
+    wanted = null;
+  }
+}
+
+// Puts the program's groups on the rack with gaps between them and the other tiles at the end.
+function arrange(groups) {
+  const next = Array(SLOTS).fill(null), rest = [...view.hand];
+  let at = 0;
+  for (const group of groups) {
+    if (at % ROW + group.length > ROW) at += ROW - at % ROW;
+    if (at + group.length > SLOTS) break;
+    for (const code of group) { next[at++] = code; rest.splice(rest.indexOf(code), 1); }
+    at++;
+  }
+  let end = SLOTS - 1;
+  for (const code of rest.reverse()) {
+    while (next[end] !== null) end--;
+    next[end] = code;
+  }
+  slots = next;
+  picked.clear();
+  drawRack();
+  drawButtons();
+}
+
+// Runs of neighbouring tiles on the rack: each counts as a group when you meld.
+function segments() {
+  const found = [];
+  for (let row = 0; row < SLOTS; row += ROW) {
+    let run = [];
+    for (const code of [...slots.slice(row, row + ROW), null]) {
+      if (code !== null) { run.push(code); continue; }
+      if (run.length > 1) found.push(run.join(" "));
+      run = [];
+    }
+  }
+  return found;
+}
+
+function dropOnSlot(i, what) {
+  if (what.from === "rack") {
+    [slots[i], slots[what.at]] = [slots[what.at], slots[i]];
+    picked.clear();
+    drawRack();
+    drawButtons();
+  } else if (drawing()) {
+    wanted = i;
+    move({ move: "draw", from: what.from });
+  }
+}
+
+function drawRack() {
+  $("rack").replaceChildren(...slots.map((code, i) => {
+    const slot = make("div", { className: "slot" });
+    droppable(slot, what => dropOnSlot(i, what));
+    if (code === null) return slot;
+    const tile = tileElement(code);
+    tile.classList.toggle("picked", picked.has(i));
+    draggable(tile, { from: "rack", at: i });
+    // Mark without redrawing, so that a double click still hits the same element.
+    tile.onclick = () => { if (!picked.delete(i)) picked.add(i); tile.classList.toggle("picked"); drawButtons(); };
+    tile.ondblclick = () => discard(code);
+    slot.append(tile);
+    return slot;
+  }));
+}
+
+function discard(code) {
+  if (playing() && code) move({ move: "discard", discard: code });
+}
+
+function layOff(codes, group) {
+  if (playing() && codes.length) move({ move: "meld", add: codes.map(code => group ? `${code}:${group}` : code) });
+}
+
+function plate(name) {
+  const role = name === view.seat ? " (you)" : name === view.partner ? " (partner)" : "";
+  const opened = { series: "opened: series", pairs: "opened: pairs" }[view.opened[name]] || "not opened";
+  const penalty = view.penalties[name] ? ` · penalty ${view.penalties[name]}` : "";
+  const turn = view.turn === name && view.stage !== "over" ? " turn" : "";
+  return make("div", { className: "plate" + turn },
+    make("b", { textContent: name + role }),
+    make("small", { textContent: `score ${view.totals[name]} · ${opened}${penalty}` }),
+    name === view.seat ? "" : make("div", { className: "backs", title: `${view.sizes[name]} tiles` },
+      ...Array.from({ length: view.sizes[name] }, () => make("i"))));
+}
+
+function melds(owner) {
+  const boxes = view.table.map((group, i) => ({ group, number: i + 1 })).filter(m => m.group.owner === owner)
+    .map(({ group, number }) => {
+      const box = make("div", { className: "meld", title: `group ${number}` }, ...group.tiles.map(tileElement));
+      if (group.kind === "pair") return box;
+      box.classList.add("target");
+      box.onclick = () => layOff(pickedCodes(), number);
+      droppable(box, what => what.from === "rack" && layOff([slots[what.at]], number));
+      return box;
+    });
+  return make("div", { className: "melds" }, ...boxes);
+}
+
+function spot(element, tile, label, live, onClick) {
+  const hole = make("div", { className: "hole" }, tile);
+  element.className = element.className.replace(" live", "") + (live ? " live" : "");
+  hole.onclick = live ? onClick : null;
+  element.replaceChildren(hole, make("span", { textContent: label }));
+  return hole;
+}
+
+// Each discard sits at the corner to its owner's right; you take the one on your left.
+function drawDiscards() {
+  const [right, top, left] = [seatAt(1), seatAt(2), seatAt(3)];
+  const throwing = playing();
+  const mine = spot($("d-me"), tileElement(view.tops[view.seat]), throwing ? "discard here" : "your discard",
+    throwing, () => picked.size === 1 && discard(pickedCodes()[0]));
+  droppable(mine, what => what.from === "rack" && discard(slots[what.at]));
+  // Without hints the program does not say in advance whether the tile can be melded; the server still checks.
+  const takable = drawing() && Boolean(view.advice ? view.advice.can_take : view.tops[left]);
+  const leftTile = tileElement(view.tops[left]);
+  const refused = drawing() && view.tops[left] ? "cannot be melded now" : `${left}'s discard`;
+  spot($("d-left"), leftTile, takable ? "take it" : refused, takable, () => move({ move: "draw", from: "left" }));
+  if (takable) draggable(leftTile, { from: "left" });
+  spot($("d-right"), tileElement(view.tops[right]), `${right}'s discard`, false);
+  spot($("d-top"), tileElement(view.tops[top]), `${top}'s discard`, false);
+}
+
+function drawCenter() {
+  const pile = make("div", { className: "tile back", textContent: view.pile });
+  const take = () => move({ move: "draw", from: "pile" });
+  const holder = make("div", { className: "spot" + (drawing() ? " live" : "") },
+    make("div", { className: "hole", onclick: drawing() ? take : null }, pile),
+    make("span", { textContent: !drawing() ? "pile" : view.pile ? "draw" : "pile empty: end the hand" }));
+  if (drawing()) draggable(pile, { from: "pile" });
+  const indicator = make("div", { className: "spot" },
+    make("div", { className: "hole" }, tileElement(view.indicator)), make("span", { textContent: "indicator" }));
+  const okey = make("div", { className: "spot" },
+    make("div", { className: "hole" }, tileElement(view.okey)), make("span", { textContent: "okey (wild)" }));
+  $("center").replaceChildren(make("div", { className: "stock" }, holder, indicator, okey),
+    make("small", { textContent: `Hand ${view.hand_no}/${view.hands_total}` }));
+}
+
+function drawStatus() {
+  const over = view.stage === "over";
+  $("status").textContent = over ? "The hand is over."
+    : drawing() ? "Your turn: draw from the pile or take the tile on your left."
+    : playing() ? "Drag a tile to the bottom right (or double click it). Open first if you can."
+    : `${view.turn} is playing…`;
+  $("standin").hidden = over || myTurn();
+  $("standin").textContent = `Play for ${view.turn}`;
+  $("next").hidden = !over;
+  $("next").disabled = false;
+  $("next").textContent = view.hand_no < view.hands_total ? "Next hand" : "New game";
+}
+
+function drawButtons() {
+  $("bySeries").hidden = $("byPairs").hidden = !view.hints;
+  $("bySeries").disabled = $("byPairs").disabled = !view.advice;
+  $("lay").disabled = !playing();
+  $("layoff").disabled = !(playing() && view.opened[view.seat] && picked.size);
+  $("back").hidden = !(playing() && view.taken);
+}
+
+function drawResult() {
+  const over = view.stage === "over";
+  $("veil").hidden = !over || closed;
+  if (!over) { closed = false; return; }
+  const index = name => view.seats.indexOf(name);
+  const team = name => view.totals[name] + view.totals[view.seats[(index(name) + 2) % SEAT_COUNT]];
+  const title = view.result.winner ? `${view.result.winner} went out (x${view.result.multiplier})`
+    : "No tiles left: nobody went out";
+  const head = make("tr", {}, ...["", "this hand", "total", "left in hand"].map(t => make("th", { textContent: t })));
+  const rows = view.seats.map(name => make("tr", {},
+    make("td", { textContent: name }), make("td", { textContent: view.result.points[name] }),
+    make("td", { textContent: view.totals[name] }), make("td", {}, ...view.revealed[name].map(tileElement))));
+  const again = make("button", { className: "main", textContent: $("next").textContent, onclick: () => $("next").click() });
+  const look = make("button", { textContent: "Look at the table", onclick: () => { closed = true; $("veil").hidden = true; } });
+  $("card").replaceChildren(make("h2", { textContent: title }),
+    make("div", { textContent: `Your team ${team(view.seat)}, other team ${team(seatAt(1))} (low wins).` }),
+    make("table", {}, head, ...rows), again, " ", look);
+}
+
+function hintText(advice) {
+  if (!advice) return "";
+  const penalised = advice.penalised.length ? ` · penalty if discarded: ${advice.penalised.join(" ")}` : "";
+  return `Best series in your hand: ${advice.series.total} points (101 opens) · `
+    + `${advice.pairs.length} pair${advice.pairs.length === 1 ? "" : "s"} (5 open)${penalised}`;
+}
+
+function render() {
+  const key = `${view.hand_no} ${view.indicator} ${view.seats}`;
+  if (key !== deal) { deal = key; slots = Array(SLOTS).fill(null); picked.clear(); }
+  reconcile(view.hand);
+  picked = new Set([...picked].filter(i => slots[i] !== null));
+  const areas = { "a-top": seatAt(2), "a-left": seatAt(3), "a-right": seatAt(1) };
+  for (const [id, name] of Object.entries(areas)) $(id).replaceChildren(plate(name), melds(name));
+  $("a-mine").replaceChildren(melds(view.seat), plate(view.seat));
+  drawDiscards();
+  drawCenter();
+  drawStatus();
+  drawRack();
+  drawButtons();
+  drawResult();
+  $("advice").textContent = hintText(view.advice);
+  $("log").textContent = view.log.slice(-3).join("  ·  ");
+}
+
+function drawLobby(players) {
+  if (view) { location.reload(); return; }  // the server was restarted: start from a clean page
+  const missing = SEAT_COUNT - players.length;
+  $("status").textContent = missing
+    ? `Waiting for players (${players.length}/${SEAT_COUNT}): ${players.join(", ")}`
+    : `The table is full: ${players.join(", ")}`;
+  $("next").hidden = false;
+  $("next").disabled = missing > 0;
+  $("next").textContent = "Deal";
+}
+
+function ask(warning, body) {
+  risky = warning ? body : null;
+  $("confirm").hidden = !risky;
+}
+
+async function move(body) {
+  if (busy) return;  // a double click must not send a second move
+  busy = true;
+  let data;
+  try {
+    const answer = await fetch("/move", { method: "POST", headers: { "Content-Type": "application/json" },
+                                          body: JSON.stringify(body) });
+    data = await answer.json();
+  } catch { data = { error: UNREACHABLE }; }
+  busy = false;
+  ask(data.warning, body);
+  $("note").textContent = data.warning || data.error || "";
+  if (data.warning || data.error) wanted = null;
+  else if (data.lobby) location.reload();  // a finished game: the seats are free again
+  else { picked.clear(); view = data; render(); }
+}
+
+let seen = "";
+async function refresh() {
+  try {
+    const text = await (await fetch("/state")).text();
+    if (text !== seen) {
+      seen = text;
+      const data = JSON.parse(text);
+      const now = `${data.hand_no} ${data.turn} ${data.stage}`;
+      if (now !== moment) { moment = now; $("note").textContent = ""; ask(null); }  // a warning stays for its move
+      if (data.lobby) drawLobby(data.lobby);
+      else { view = data; render(); }
+    }
+  } catch { $("note").textContent = UNREACHABLE; seen = ""; }
+  setTimeout(refresh, 1000);
+}
+
+$("bySeries").onclick = () => arrange(view.advice.series.groups);
+$("byPairs").onclick = () => arrange(view.advice.pairs);
+$("lay").onclick = () => move({ move: "meld", melds: segments(), loose: true });
+$("layoff").onclick = () => layOff(pickedCodes());
+$("back").onclick = () => move({ move: "return" });
+$("force").onclick = () => move({ ...risky, force: true });
+$("cancel").onclick = () => { ask(null); $("note").textContent = ""; };
+$("standin").onclick = () => move({ move: "stand_in", whose: view.turn });
+$("next").onclick = () => move({ move: "deal" });
+refresh();
+</script>
+</body>
+</html>
